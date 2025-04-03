@@ -1,0 +1,84 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="box">
+		<div class="title miku">Image Details <a href="/" class="subtle">(back)</a></div>
+		<div class="details">
+			{% if image %}
+			<div class="imagebox">
+				<a href="/{{image.filename}}">
+					<img src="thumbs/{{image.id}}">
+				</a>
+			</div>
+			<table>
+				<tr>
+					<td width="100"><b>Filename:</b></td>
+					<td><a href="/{{image.filename}}">{{image.filename}}</a></td>
+				</tr>
+				<tr>
+					<td><b>Size:</b></td>
+					<td>{{ image.size }}</td>
+				</tr>
+				<tr>
+					<td><b>Uploaded:</b></td>
+					<td>{{ image.date_uploaded|format_datetime }}</td>
+				</tr>
+				{% if not auth == image.owner %}
+				<tr>
+					<td></td>
+					<td style="padding-bottom: 0.2em">by <a href="~/{{image.owner_name}}">~{{image.owner_name}}</a></td>
+				</tr>
+				{% endif %}
+				<tr>
+					<td><b>Tags:</b></td>
+					<td>
+						<div>
+							{% for tag in image.tags %}
+								{% if auth == image.owner %}
+								<form method="post" action="/edit/tags?f={{image.id}}&rem={{tag.id}}" class="fake-link-form edit-tag" style="--tag: {{tag.color}}">
+									<button type="submit" class="{% if tag.public %}public{% endif %}" >- {{ tag.name }}</button>
+								</form>
+								{% else %}
+									{% if tag.owner %}
+									<a href="/~{{tag.owner_name}}/{{tag.name}}" class="tag" style="--tag: {{tag.color}}">{{tag.name}}</a>
+									{% else %}
+									<a href="/" class="tag" style="--tag: {{tag.color}}">{{tag.name}}</a>
+									{% endif %}
+								{% endif %}
+							{% else %}
+							no {% if auth != image.owner %}public{% endif%} tags
+							{% endfor %}
+						</div>
+						
+					</td>
+				</tr>
+				{% if auth == image.owner %}
+				<tr>
+					<td></td>
+					<td>
+						<div>
+							{% for tag in available_tags %}
+							<form method="post" action="/edit/tags?f={{image.id}}&add={{tag.id}}" class="fake-link-form edit-tag" style="--tag: {{tag.color}}">
+								<button type="submit" class="{% if tag.public %}public{% endif %}">+ {{ tag.name }}</button>
+							</form>
+							{% endfor %}
+							...<a href="/details/tag/new?for={{image.id}}">new</a>
+						</div>
+					</td>
+				</tr>
+				{% endif %}
+			</table>
+			{% if auth == image.owner %}
+			<div class="buttons">
+				<form action="/edit/delete?f={{image.id}}" method="post" class="compact">
+					<input class="compact-button danger" type="submit" value="delete">
+				</form>
+			</div>
+			{% endif %}
+
+		{% else %}
+			no such image :/
+		{% endif %}
+		</div>
+	</div>
+{% endblock %}

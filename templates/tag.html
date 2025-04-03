@@ -1,0 +1,72 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="box">
+		<div class="title">Tag Details <a href="/" class="subtle">(back)</a></div>
+		<div class="details">
+            {% if tag %}
+            <form method="post" action="/edit/tag">
+                <input type="hidden" name="tag" value="{{tag.id}}" />
+                <table>
+                    <tr>
+                        <td width="100"><b>Name:</b></td>
+                        <td><input type="text" name="name" value="{{tag.name}}" /></td>
+                    </tr>
+                    <tr>
+                        <td width="100"><b>Public:</b></td>
+                        <td><input type="checkbox" name="public" {% if tag.public %}checked{%endif%}></td>
+                    </tr>
+                    <tr>
+                        <td width="100"><b>Color:</b></td>
+                        <td>
+                            <input type="color" name="color" value="{% if tag.color %}{{tag.color}}{%else%}#0000ff{%endif%}">
+                        </td>
+                    </tr>
+
+                    
+                </table>
+                <div class="buttons">
+                    <input class="compact-button danger" type="submit" name="submit" value="delete tag">
+                    <input class="compact-button" type="submit" name="submit" value="save">
+                </div>
+            </form>
+            
+            {% else %}
+            no tag found :/
+            {% endif %}
+		</div>
+</div>
+
+<template id="swatches">
+    <tr>
+        <td></td>
+        <td class="swatches"></td>
+    </tr>
+</template>
+
+<script>
+window.addEventListener('DOMContentLoaded', () => {
+    const table = document.querySelector('table');
+    const picker = document.querySelector('input[type=color]');
+    if ("content" in document.createElement("template")) {
+        const template = document.querySelector("#swatches");
+        const clone = template.content.cloneNode(true);
+        let td = clone.querySelector("td.swatches");
+        
+        const colors = ["#f92672", "#f3a96a", "#86b42b", "#78cee9", "#819aff", "#ae81ff",]
+        colors.forEach(color => {
+            let swatch = document.createElement("div");
+            swatch.className = "color-swatch";
+            swatch.style = "--color: " + color;
+            swatch.onclick = () => {
+                picker.value = color;
+            };
+            td.appendChild(swatch);
+        });
+        table.appendChild(clone);
+    }
+});
+</script>
+
+
+{% endblock %}

@@ -1,0 +1,44 @@
+{% extends 'base.html' %}
+
+{% block content %}
+	<div class="box">
+		<div class="title">Upload image <a href="/" class="subtle">(back)</a></div>
+		<form class="page-form" action="/upload{{'?t=' + tag if tag else ''}}" method="post" enctype="multipart/form-data">
+			<input type="file" name="file" class="file-upload" />
+
+			<div class="filename-options">
+				<div>
+					<input type="radio" id="filename-keep" name="filename" value="keep" checked />
+					<label for="filename-keep">keep filename</label>
+				</div>
+
+				<div>
+					<input type="radio" id="filename-date" name="filename" value="date" />
+					<label for="filename-date">current date</label>
+				</div>
+
+				<div>
+					<input type="radio" id="filename-custom" name="filename" value="custom" />
+					<label for="filename-custom">custom:</label>
+					<input type="text" name="custom-filename" class="custom-filename" /></span>
+				</div>
+				<div style="margin-left: 95px; display:inline; user-select: none;" class="subtle">
+					presets: <a onclick="setCustom('mtime')">mtime</a>  <a onclick="setCustom('rand')">rand</a>
+				</div>
+			</div>
+
+
+			{% if error -%}
+			<div class="error mx-4">
+				{{ error }}
+			</div>
+			{%- else -%}
+			<div class="error hidden mx-4"></div>
+			{%- endif %}
+
+			<input type="checkbox" name="json" class="hidden" /></span>
+			<input class="submit-button" type="submit" value="upload" />
+		</form>
+	</div>
+	<script src="/static/upload.js"></script>
+{% endblock %}

@@ -1,0 +1,759 @@
+from flask import Flask, g, render_template, request, make_response, redirect, url_for
+import sqlite3
+from functools import wraps
+import uuid
+import datetime
+from PIL import ImageOps, Image as PILImage
+from PIL import GifImagePlugin
+from dataclasses import dataclass
+import io
+import email.utils
+
+
+import util
+
+app = Flask(__name__)
+app.url_map.strict_slashes = False
+
+DATABASE = "theimagehost.db"
+
+def get_db():
+    db = getattr(g, "_database", None)
+    if db is None:
+        db = g._database = sqlite3.connect(DATABASE)
+    return db
+
+@app.teardown_appcontext
+def close_connection(exception):
+    db = getattr(g, "_database", None)
+    if db is not None:
+        db.close()
+        
+@app.template_filter()
+def format_datetime(value, format="full"):
+    if format == "full":
+        format="%Y-%m-%d %H:%M:%S"
+    elif format == "safe":
+        format="%Y-%m-%d_%H-%M-%S"
+    elif format == "short":
+        format="%Y-%m-%d"
+    return value.strftime(format)
+
+def safe_string(v: str):
+    v = v.replace("/", "_")
+    v = v.replace("\\", "_")
+    v = v.replace("~", "-")
+    v = v.replace(":", "-")
+    v = v.replace("<", "_")
+    v = v.replace(">", "_")
+    v = v.replace("\"", "'")
+    v = v.replace("|", "_")
+    v = v.replace("?", "!")
+    v = v.replace("*", ".")
+    return v
+
+def get_sessions():
+    cur = get_db().cursor()
+    sessions = cur.execute("SELECT session, owner, date_created FROM sessions").fetchall()
+    return sessions
+
+def get_session_ids():
+    return [s[0] for s in get_sessions()]
+
+def request_session():
+    return request.cookies.get("session") or request.headers.get("Authorization")
+
+def session_user():
+    sessions = get_sessions()
+    maybe = next((s for s in sessions if s[0] == request_session()), None)
+    if maybe:
+        return maybe[1]
+
+def new_session(user):
+    session = str(uuid.uuid4())
+    now = datetime.datetime.now()
+    con = get_db()
+    con.execute("INSERT INTO sessions VALUES (?, ?, ?)", (session, user, now))
+    con.commit()
+    return session
+
+def end_session(session):
+    con = get_db()
+    con.execute("DELETE FROM sessions WHERE session = ?", (session,))
+    con.commit()
+
+def username(user):
+    cur = get_db().cursor()
+    cur.execute("SELECT name FROM users WHERE id = ?", (user,))
+    name = cur.fetchone()
+    if name:
+        return name[0]
+    
+@dataclass
+class Tag:
+    id: str
+    owner: str
+    owner_name: str
+    name: str
+    color: str
+    public: bool
+        
+@dataclass
+class ImageInfo:
+    id: str
+    filename: str
+    kind: str
+    owner: str
+    owner_name: str
+    date_uploaded: datetime.datetime
+    size: str
+    tags: list[Tag]
+    public: bool
+    
+def row2tag(row):
+    if not row:
+        return None
+    id, owner, name, color, public = row
+    owner_name = username(owner)
+    return Tag(id, owner, owner_name, name, color, public)
+
+def get_public_tags():
+    cur = get_db().cursor()
+    cur.execute("SELECT id, owner, name, color, public FROM tags WHERE public = 1")
+    rows = cur.fetchall()
+    tags = [row2tag(row) for row in rows]
+    return [tag for tag in tags if tag.owner]
+
+def get_global_tags():
+    cur = get_db().cursor()
+    cur.execute("SELECT id, owner, name, color, public FROM tags WHERE public = 1 AND owner IS null")
+    rows = cur.fetchall()
+    return [row2tag(row) for row in rows]
+
+def get_user_tags(user):
+    cur = get_db().cursor()
+    cur.execute("SELECT id, owner, name, color, public FROM tags WHERE owner = ?", (user,))
+    rows = cur.fetchall()
+    return [row2tag(row) for row in rows]
+   
+def get_user_public_tags(user):
+    cur = get_db().cursor()
+    cur.execute("SELECT id, owner, name, color, public FROM tags WHERE owner = ? AND public = 1", (user,))
+    rows = cur.fetchall()
+    return [row2tag(row) for row in rows]
+    
+def get_image_tags(image_id):
+    cur = get_db().cursor()
+    cur.execute("SELECT id, owner, name, color, public FROM imagetags LEFT JOIN tags ON tags.id = imagetags.tag WHERE imagetags.image = ?", (image_id,))
+    rows = cur.fetchall()
+    return [row2tag(row) for row in rows]
+
+def get_tag(tag_id):
+    cur = get_db().cursor()
+    cur.execute("SELECT id, owner, name, color, public FROM tags WHERE id = ?", (tag_id,))
+    row = cur.fetchone()
+    return row2tag(row)
+
+def find_tag(user, tag):
+    cur = get_db().cursor()
+    cur.execute("SELECT tags.id FROM tags LEFT JOIN users ON users.id = tags.owner WHERE (owner = $0 OR users.name = $0) AND (tags.id = $1 OR tags.name = $1)", (user, tag,))
+    tag_id = cur.fetchone()
+    if tag_id:
+        return tag_id[0]
+
+def tag_image(image_id, tag_id):
+    con = get_db()
+    #TODO: pls validate
+    con.execute("INSERT INTO imagetags VALUES (?, ?)", (image_id, tag_id,))
+    con.commit()
+    
+def untag_image(image_id, tag_id):
+    con = get_db()
+    con.execute("DELETE FROM imagetags WHERE image = ? AND tag = ?", (image_id, tag_id,))
+    con.commit()
+
+def delete_image(image_id):
+    con = get_db()
+    con.execute("DELETE FROM images WHERE id = ?", (image_id,))
+    con.execute("DELETE FROM thumbs WHERE id = ?", (image_id,))
+    con.execute("DELETE FROM imagetags WHERE image = ?", (image_id,))
+    con.commit()
+    
+def delete_tag(tag_id):
+    con = get_db()
+    con.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
+    con.execute("DELETE FROM imagetags WHERE tag = ?", (tag_id,))
+    con.commit()
+    
+def create_tag(name, owner, public, color=None):
+    con = get_db()
+    tag_id = str(uuid.uuid4())
+    con.execute("INSERT INTO tags VALUES (?, ?, ?, ?, ?)", (tag_id, owner, name, color, public,))
+    con.commit()
+    return tag_id
+
+def update_tag(tag_id, name, public, color=None):
+    con = get_db()
+    con.execute("UPDATE tags SET name=?, public=?, color=? WHERE id = ?", (name, public, color, tag_id,))
+    con.commit()
+
+def rowdate(date):
+    return datetime.datetime.strptime(date, "%Y-%m-%d %H:%M:%S.%f").replace(tzinfo=datetime.timezone.utc)
+
+def row2image(row):
+    id, filename, kind, owner, date_uploaded, size = row
+    size=util.HumanBytes.format(size)
+    date_uploaded = rowdate(date_uploaded)
+
+    tags = get_image_tags(id)
+    public = any(t.public for t in tags)
+    owner_name = username(owner)
+    return ImageInfo(id, filename, kind, owner, owner_name, date_uploaded, size, tags, public)
+
+def get_image_info(image_id):
+    cur = get_db().cursor()
+    cur.execute("SELECT id, filename, kind, owner, date_uploaded, length(data) FROM images WHERE id = ?", (image_id,))
+    row = cur.fetchone()
+    if row:
+        return row2image(row)
+    
+def get_image_owner(image_id):
+    cur = get_db().cursor()
+    cur.execute("SELECT owner FROM images WHERE id = ?", (image_id,))
+    row = cur.fetchone()
+    if row:
+        return row[0]
+    
+def get_tag_owner(tag_id):
+    cur = get_db().cursor()
+    cur.execute("SELECT owner FROM tags WHERE id = ?", (tag_id,))
+    row = cur.fetchone()
+    if row:
+        return row[0]
+    
+def sort_builder(sort):
+    if sort == "new":
+        return " ORDER BY images.date_uploaded DESC "
+    elif sort == "old":
+        return " ORDER BY images.date_uploaded ASC "
+    elif sort == "lex":
+        return " ORDER BY images.filename ASC "
+    else:
+        return ""
+    
+def get_user_images(user, sort):
+    cur = get_db().cursor()
+    cur.execute("SELECT id, filename, kind, owner, date_uploaded, length(data) \
+        FROM images WHERE owner = ?" + sort_builder(sort), (user,))
+    rows = cur.fetchall()
+    return [row2image(row) for row in rows]
+
+def get_tag_images(tag_id, sort):
+    cur = get_db().cursor()
+    cur.execute("SELECT images.id, filename, kind, images.owner, date_uploaded, length(data) FROM imagetags \
+        LEFT JOIN images ON images.id = imagetags.image \
+        WHERE imagetags.tag = ? GROUP BY images.id" + sort_builder(sort), (tag_id,))
+    rows = cur.fetchall()
+    return [row2image(row) for row in rows]
+    
+def get_public_images(sort):
+    cur = get_db().cursor()
+    cur.execute("SELECT images.id, filename, kind, images.owner, date_uploaded, length(data) FROM imagetags \
+        LEFT JOIN images ON images.id = imagetags.image \
+        LEFT JOIN tags ON tags.id = imagetags.tag \
+        WHERE tags.public = 1 GROUP BY images.id" + sort_builder(sort))
+    rows = cur.fetchall()
+    return [row2image(row) for row in rows]
+
+def get_user_visible_images(user, sort):
+    cur = get_db().cursor()
+    cur.execute("SELECT images.id, filename, kind, images.owner, date_uploaded, length(data) FROM images \
+        LEFT JOIN imagetags ON images.id = imagetags.image \
+        LEFT JOIN tags ON tags.id = imagetags.tag \
+        WHERE tags.public = 1 OR images.owner = ? GROUP BY images.id" + sort_builder(sort), (user,))
+    rows = cur.fetchall()
+    return [row2image(row) for row in rows]
+
+def get_user_public_images(user, sort):
+    cur = get_db().cursor()
+    cur.execute("SELECT images.id, filename, kind, images.owner, date_uploaded, length(data) FROM images \
+        LEFT JOIN imagetags ON images.id = imagetags.image \
+        LEFT JOIN tags ON tags.id = imagetags.tag \
+        WHERE tags.public = 1 AND images.owner = ? GROUP BY images.id" + sort_builder(sort), (user,))
+    rows = cur.fetchall()
+    return [row2image(row) for row in rows]
+
+def generate_thumb(image_id):
+    thumb_size = 100
+
+    con = get_db()
+    cur = con.cursor()
+    cur.execute("SELECT kind, owner, data FROM images WHERE id = ?", (image_id,))
+    kind, owner, data = cur.fetchone()
+    
+    size = len(data)
+    data = io.BytesIO(data)
+    output = io.BytesIO()
+    
+    with PILImage.open(data) as im:
+        if getattr(im, "is_animated", False) and size <= 200000:
+            output = data
+        else:
+            im.thumbnail((thumb_size, thumb_size))
+            im = ImageOps.exif_transpose(im)
+            im.save(output, "webp")
+            
+    con.execute("INSERT OR REPLACE INTO thumbs VALUES (?, ?, ?, ?)", (
+        image_id,
+        "image/webp",
+        owner,
+        output.getvalue()
+        )
+    )
+    con.commit()
+
+def login_required(function_to_protect):
+    @wraps(function_to_protect)
+    def wrapper(*args, **kwargs):
+        session = request_session()
+        if session:
+            if session in get_session_ids():
+                return function_to_protect(*args, **kwargs)
+            else:
+                return redirect(url_for("r_login"))
+        else:
+            return redirect(url_for("r_login"))
+    return wrapper
+
+
+@app.route("/<path:path>")
+@app.route("/image/<path:path>")
+def r_image(path):
+    cur = get_db().cursor()
+    cur.execute("SELECT kind, owner, date_uploaded, data FROM images WHERE filename = $0 OR id = $0", (path,))
+    maybe = cur.fetchone()
+    if maybe:
+        kind, owner, date_uploaded, data = maybe
+    else:
+        return "404", 404
+    date = rowdate(date_uploaded)
+    
+    response = make_response(data)
+    response.last_modified = date
+    response.headers.set("Content-Type", kind)
+    return response
+
+@app.route("/thumbs/<path:path>")
+def r_thumbs(path, retry=False):
+    cur = get_db().cursor()
+    cur.execute("SELECT kind, owner, data FROM thumbs WHERE id = ?", (path,))
+    
+    maybe = cur.fetchone()
+    if maybe:
+        kind, owner, data = maybe
+    else:
+        # try and generate a thumb on the fly?
+        if not retry:
+            generate_thumb(path)
+            return r_thumbs(path, retry=True)
+        return "404", 404
+    response = make_response(data)
+    response.headers.set("Content-Type", kind)
+    return response
+
+@app.route("/")
+def r_index():
+    me = session_user()
+    taglist=get_public_tags()
+    sort = request.args.get("sort") or "new"
+    if me:
+        images = get_user_visible_images(me, sort)
+        auth = username(me)
+        mytaglist = get_user_tags(me)
+        taglist = [tag for tag in taglist if tag.id not in [t.id for t in mytaglist]]
+    else:
+        images = get_public_images(sort)
+        auth = None
+        mytaglist = None
+    return render_template(
+        "gallery.html", 
+        auth=auth, 
+        auth_id=me, 
+        home=True, 
+        images=images, 
+        taglist=taglist, 
+        mytaglist=mytaglist,
+        sort=sort
+    )
+
+@app.route("/~<user>")
+def r_user(user):
+    cur = get_db().cursor()
+    cur.execute("SELECT id, name FROM users WHERE id = ? OR name = ?", (user, user,))
+    you_id, you = cur.fetchone()
+    me = session_user()
+    auth = None
+    sort = request.args.get("sort") or "new"
+    
+    if me and me == you_id:
+        auth = you
+        images = get_user_images(you_id, sort)
+        taglist = None
+        mytaglist = get_user_tags(you_id)
+    else:
+        auth = username(me)
+        images = get_user_public_images(you_id, sort)
+        taglist = get_user_public_tags(you_id)
+        mytaglist = None
+            
+    return render_template(
+        "gallery.html", 
+        auth=auth, 
+        auth_id=me,
+        user=you,
+        images=images,
+        taglist=taglist,
+        mytaglist=mytaglist,
+        sort=sort
+    )
+
+@app.route("/~<user>/<tag>")
+def r_user_tag(user, tag):
+    tag_id = find_tag(user, tag)
+    if not tag_id:
+        return "404", 404
+    
+    sort = request.args.get("sort") or "new"
+    
+    tag = get_tag(tag_id)
+    images = get_tag_images(tag_id, sort)
+    
+    me = session_user()
+    return render_template(
+        "gallery.html",
+        auth=username(me),
+        auth_id=me,
+        tag=tag,
+        images=images,
+        sort=sort
+    )
+
+@app.route("/login", methods=["GET", "POST"])
+def r_login():
+    if request.method == "POST":
+        cur = get_db().cursor()
+        token = request.form.get("token")
+        if not token:
+            return render_template("login.html", error="token required")
+
+        cur.execute("SELECT id FROM users WHERE token = ?", (token,))
+        user = cur.fetchone()
+        if not user:
+            return render_template("login.html", error="um... this is embarassing")
+
+        session = new_session(user[0])
+
+        resp = make_response(redirect(url_for("r_index")))
+        resp.set_cookie("session", session)
+        return resp
+
+    if session_user():
+        return redirect(url_for("r_index"))
+
+    return render_template("login.html")
+
+@app.route("/logout", methods=["POST"])
+def r_logout():
+    me = request_session()
+    end_session(me)
+    return redirect("/")
+
+@app.route("/upload", methods=["GET", "POST"])
+@login_required
+def r_upload():
+    cur = get_db().cursor()
+    tag = request.args.get("t")
+    
+    if request.method == "POST":
+        post = request.args.get("json") or request.form.get("json")
+                
+        date = datetime.datetime.now(datetime.timezone.utc)
+        
+        filename_choice = request.form.get("filename") # keep | date | custom
+        custom_filename = request.form.get("custom-filename")
+
+        image = request.files.get("file")
+        if not image:
+            error="no image specified or something"
+            if post:
+                return {
+                    "success": False,
+                    "error": error
+                }
+            else:
+                return render_template("upload.html", error=error)
+
+        data = image.read()
+
+        orig_ext = "." + image.filename.split(".")[-1]
+
+        filename = image.filename
+        if filename_choice == "date":
+            # use their local time if we know it
+            try:
+                local = date - datetime.timedelta(minutes=int(request.headers.get("X-Timezone-Offset")))
+                filename = format_datetime(local, "safe")
+            except:
+                filename = format_datetime(date, "safe") 
+            filename += orig_ext
+        elif filename_choice == "custom":
+            filename = custom_filename
+            if "." not in filename:
+                filename += orig_ext
+                
+        filename = safe_string(filename)
+                
+        if filename.isspace():
+            error="no filename provided"
+            if post:
+                return {
+                    "success": False,
+                    "error": error
+                }, 400
+            else:
+                return render_template("upload.html", error=error, tag=tag)
+            
+        
+        if image.content_type not in ["image/" + t for t in [
+            "png", "apng", "jpeg", "bmp", "gif", "heic", "jxl", "tiff", "webp"]]:
+            error="unsupported image type"
+            if post:
+                return {
+                    "success": False,
+                    "error": error
+                }, 400
+            else:
+                return render_template("upload.html", error=error, tag=tag)
+            
+        
+        con = get_db()
+        cur = con.cursor()
+        cur.execute("SELECT id FROM images WHERE filename = ?", (filename,))
+        if cur.fetchone():
+            error="filename already in use"
+            if post:
+                return {
+                    "success": False,
+                    "error": error
+                }, 400
+            else:
+                return render_template("upload.html", error=error, tag=tag)
+        
+        # id PRIMARY KEY, filename, kind, owner, date_uploaded, data BLOB
+        image_id = str(uuid.uuid4())
+        user = session_user()
+        con.execute("INSERT INTO images VALUES (?, ?, ?, ?, ?, ?)", (
+            image_id, 
+            filename, 
+            image.content_type,
+            user,
+            datetime.datetime.now(),
+            data,
+            )
+        )
+        con.commit()
+        
+        if tag:
+            t = find_tag(user, tag)
+            print("tag for", user, tag, "is", t)
+            tag_image(image_id, t)
+        
+        # redirect upon success
+        if post:
+            res = {
+                "success": True,
+                "path": url_for("r_index") + filename
+            }
+            if tag:
+                res['redirect'] = "/~" + username(user) + "/" + tag
+                
+            return res
+        else:
+            if tag:
+                return redirect(url_for("r_index") + "/~" + username(user) + "/" + tag)
+            else:
+                return redirect(url_for("r_index") + filename)
+
+    
+    return render_template("upload.html", tag=tag)
+
+
+@app.route("/details", methods=["GET"])
+def r_details():
+    f = request.args.get("f")
+    if not f:
+        return render_template("details.html"), 404
+    
+    image = get_image_info(f)
+    me = session_user()
+    if me:
+        if me != image.owner:
+            # don't show priv tags here
+            image.tags = [t for t in image.tags if t.public]
+        available_tags = get_user_tags(me)
+        available_tags.extend(get_global_tags())
+        available_tags = [t for t in available_tags if t not in image.tags]
+    else:
+        available_tags = []
+    
+    return render_template("details.html", image=image, auth=me, available_tags=available_tags)
+
+@app.route("/edit/tags", methods=["POST"])
+def r_edit_tags():
+    f = request.args.get("f")
+    add = request.args.get("add")
+    rem = request.args.get("rem")
+    
+    if not f:
+        return "f required", 400
+    if not add and not rem:
+        return "add or rem required", 400
+    
+    owner = get_image_owner(f)
+    if not owner:
+        # prob no image
+        return "image not found", 400
+    me = session_user()
+    if owner != me:
+        return "unauthorized to edit image", 400
+    
+    # get to the point
+    if add:
+        to_add = add.split(",")
+        for tag_id in to_add:
+            tag_image(f, tag_id)
+    if rem:
+        to_rem = rem.split(",")
+        for tag_id in to_rem:
+            untag_image(f, tag_id)
+    
+    # bring us back
+    original_page = request.args.get("p")
+    if original_page == "tag":
+        tag = get_tag(tag_id)
+        return redirect("/~" + tag.owner_name + "/" + tag.name)
+    return redirect(url_for("r_details", f=f))
+
+@app.route("/edit/delete", methods=["POST"])
+def r_edit_delete():
+    f = request.args.get("f")
+    
+    if not f:
+        return "f required", 400
+    
+    owner = get_image_owner(f)
+    if not owner:
+        # prob no image
+        return "image not found", 400
+    me = session_user()
+    if owner != me:
+        return "unauthorized to edit image", 400
+    
+    # get to the point
+    delete_image(f)
+    
+    # bring us back
+    original_page = request.args.get("p")
+    if original_page == "home":
+        return redirect("/")
+    elif original_page == "user":
+        return redirect("/~" + username(me))
+    elif original_page == "tag":
+        tag = request.args.get("t")
+        return redirect("/~" + username(me) + "/" + tag)
+
+    return redirect("/")
+    
+
+
+
+@app.route("/edit/delete/tag", methods=["POST"])
+def r_edit_delete_tag():
+    t = request.args.get("t")
+    if not t:
+        return "t required", 400
+    
+    tag = get_tag(t)
+    if not tag:
+        return "tag not found", 404
+    me = session_user()
+    if tag.owner != me:
+        return "unauthorized to edit tag" + tag.owner + me, 400
+    
+    delete_tag(t)
+    return redirect("/~" + username(me))
+
+@app.route("/edit/tag", methods=["POST"])
+def r_edit_tag():
+    tag = request.form.get("tag")
+    if not tag:
+        return "tag required", 400
+    
+    tag = get_tag(tag)
+    if not tag:
+        return "tag not found", 404
+    me = session_user()
+    if tag.owner != me:
+        return "unauthorized to edit tag" + tag.owner + me, 400
+    
+    name = safe_string(request.form.get("name"))
+    public = True if request.form.get("public") else False
+    color = request.form.get("color")
+    color = color if color != "#0000ff" else None
+    submit = request.form.get("submit")
+
+    if submit == "save":
+        update_tag(tag.id, name, public, color)
+        return redirect("/~" + username(me) + "/" + name)
+    elif submit == "delete tag":
+        delete_tag(tag.id)
+        return redirect("/~" + username(me))
+    else:
+        return f"unknown action '{submit}'", 400
+    
+    
+
+@app.route("/details/tag", methods=["GET"])
+def r_details_tag():
+    t = request.args.get("t")
+    if not t:
+        return "t required", 400
+    
+    tag = get_tag(t)
+    if not tag:
+        return render_template("tag.html"), 404
+    me = session_user()
+    if tag.owner != me:
+        return "unauthorized to edit tag" + tag.owner + me, 400
+    
+    return render_template("tag.html", tag=tag)
+
+@app.route("/details/tag/new", methods=["GET"])
+def r_details_tag_new():
+    # create and go to edit
+    for_image = request.args.get("for")
+    
+    me = session_user()
+    base = "newtag"
+    placeholder = lambda n: base + str(n) if n > 0 else base
+    
+    n = 0
+    while find_tag(me, placeholder(n)):
+        n += 1
+        
+    tag_id = create_tag(placeholder(n), me, False)
+    
+    if for_image:
+        tag_image(for_image, tag_id)
+    
+    return redirect(url_for("r_details_tag", t=tag_id))

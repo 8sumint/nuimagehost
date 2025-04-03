@@ -1,0 +1,143 @@
+{% extends 'base.html' %}
+
+{% block content %}
+	<div class="box wide">
+		<div class="title pink">
+			{% if not home and not tag %}
+			<a href="..">..</a>
+			{% endif %}
+			{% if tag %}
+				<a href="/~{{tag.owner_name}}">~{{tag.owner_name}}</a>/<span class="tag {{'private' if not tag.public else 'public'}}" style="--tag: {{tag.color}};">{{tag.name}}</span>
+			{% else %}
+				{% if user == auth %}My {% elif user %}{{user}}'s{% endif %} Gallery
+			{% endif %}
+
+			<span class="subtle">
+				(
+				{% for option in ["new", "old", "lex"] -%}
+					<a href="?sort={{option}}" class="sort {% if sort == option %}active{% endif %}">{{option}}</a>
+				{% endfor -%}
+				)
+			</span>
+
+			{% if tag and tag.owner == auth_id %}
+			<span class="subtle">
+				(
+					<a href="/details/tag?t={{tag.id}}">edit tag</a>
+				)
+			</span>
+			{% endif %}
+
+			{%- if not auth %}
+				<span class="subtle">( <a href="/login" >log in</a> )</span>
+			{%- endif %}
+			{% if auth %}
+				<span class="auth">
+					<form action="/logout" method="post" class="fake-link-form logout">
+						<input type="submit" value="bye">
+					</form>
+				<a href="/~{{auth}}">{{ auth }}</a></span>
+			{% endif %}
+		</div>
+
+
+		
+		<div class="taglist subtle">
+			{% if taglist %}
+			<span>
+				<b>Tags:</b>
+				{% for tag in taglist %}
+					<span><a href="/~{{tag.owner_name}}/{{tag.name}}" {%if tag.color%}style="--tag:{{tag.color}};"{%endif%}>{%if home%}~{{tag.owner_name}}/{%endif%}{{tag.name}}</a></span>
+					{{- ", " if not loop.last else "" }}
+				{% endfor %}
+			</span>
+			{% endif %}
+			{% if taglist and mytaglist %}&diam;{%endif%}
+			{% if mytaglist %}
+			<span>
+				<b>My Tags:</b>
+				{% for tag in mytaglist %}
+					<span class="{% if not tag.public %}private{%endif%}"><a href="/~{{tag.owner_name}}/{{tag.name}}" {%if tag.color%}style="--tag:{{tag.color}};"{%endif%}>{{tag.name}}</a></span>
+					{{- ", " if not loop.last else "" }}
+				{% endfor %}
+				&nbsp;...<a href="/details/tag/new">new</a>
+			</span>
+			{% endif %}
+		</div>
+		
+
+		
+
+		{%- if auth %}
+		<div class="gallery">
+			{% if user == auth or home and auth or tag and tag.owner == auth_id %}
+			<div class="gallery-item">
+				<a href="/upload{{ '?t=' + tag.name if tag else ''}}">
+					<div class="gallery-upload">+</div>
+					<div class="gallery-title">
+						upload
+					</div>
+				</a>
+			</div>
+			{% endif %}
+			{% for image in images %}
+			<div class="gallery-item">
+				<a href="/{{image.filename}}">
+					<div class="imagebox">
+						<img src="/thumbs/{{image.id}}">
+					</div>
+					<div class="gallery-title {%if not image.public%}private{%endif%}">
+						{{image.filename}}</div>
+						<!-- {% if not image.public %}
+							<span class="priv">(priv)</span>
+						{% endif %} -->
+				</a>
+				<div class="gallery-subtitle">
+					{{image.size}},
+					<a href="/details?f={{image.id}}">{% if image.owner == auth_id %}edit</a>,{% else %}info</a>{% endif %}
+					{%- if image.owner == auth_id %}
+						{%- if tag %}
+						<form method="post" action="/edit/tags?f={{image.id}}&rem={{tag.id}}&p=gallery" class="fake-link-form">
+							<input type="submit" value="untag,">
+						</form>
+						{% endif %}
+					<form action="/edit/delete?f={{image.id}}&p={{'home' if home else 'tag' if tag else 'user'}}&{{'t=' + tag.name if tag else ''}}" method="post" onsubmit="return confirm('Did you mean it?');" class="fake-link-form">
+						<input type="submit" value="delete">
+					</form>
+						
+					{% elif home %}
+					<div>from <a href="/~{{image.owner_name}}">~{{image.owner_name}}</a></div>
+					{% endif %}
+				</div>
+			</div>
+			{% else %}
+    		{% if home %}no public images{% endif %}
+    		{% if tag %}empty tag{% endif %}
+			{% endfor %}
+		</div>
+		{%- else %}
+		<div class="gallery">
+			{%- for image in images %}
+			<div class="gallery-item">
+				<a href="/{{image.filename}}">
+					<div class="imagebox">
+						<img src="/thumbs/{{image.id}}">
+					</div>
+					<div class="gallery-title">
+						{{image.filename}}
+					</div>
+				</a>
+				<div class="gallery-subtitle">
+				{{image.size}} 
+				{% if home %}
+				<div>from <a href="/~{{image.owner_name}}">~{{image.owner_name}}</a></div>
+				{% endif %}
+				</div>
+			</div>
+			{% else %}
+    		no public images
+			{% endfor %}
+		</div>
+		{%- endif %}
+	</div>
+{% endblock %}
