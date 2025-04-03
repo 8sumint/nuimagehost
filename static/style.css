@@ -173,7 +173,7 @@ a.sort.active, a:hover {
 }
 
 .gallery-subtitle {
-	margin-top: 4px;
+	/* margin-top: 4px; */
 	text-align: center;
 	width: 120px;
 	font-size: 11px;
