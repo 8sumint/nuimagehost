@@ -135,7 +135,11 @@
 				</div>
 			</div>
 			{% else %}
-    		no public images
+				{% if tag %}
+				empty tag
+				{% else %}
+				no public images
+				{% endif %}
 			{% endfor %}
 		</div>
 		{%- endif %}
