@@ -79,12 +79,17 @@ def end_session(session):
     con = get_db()
     con.execute("DELETE FROM sessions WHERE session = ?", (session,))
     con.commit()
-
+    
+username_cache = {}
 def username(user):
+    maybe = username_cache.get(user)
+    if maybe:
+        return maybe
     cur = get_db().cursor()
     cur.execute("SELECT name FROM users WHERE id = ?", (user,))
     name = cur.fetchone()
     if name:
+        username_cache[user] = name[0]
         return name[0]
     
 @dataclass
@@ -142,7 +147,8 @@ def get_user_public_tags(user):
     
 def get_image_tags(image_id):
     cur = get_db().cursor()
-    cur.execute("SELECT id, owner, name, color, public FROM imagetags LEFT JOIN tags ON tags.id = imagetags.tag WHERE imagetags.image = ?", (image_id,))
+    cur.execute("SELECT id, owner, name, color, public FROM imagetags \
+        LEFT JOIN tags ON tags.id = imagetags.tag WHERE imagetags.image = ?", (image_id,))
     rows = cur.fetchall()
     return [row2tag(row) for row in rows]
 
@@ -154,7 +160,8 @@ def get_tag(tag_id):
 
 def find_tag(user, tag):
     cur = get_db().cursor()
-    cur.execute("SELECT tags.id FROM tags LEFT JOIN users ON users.id = tags.owner WHERE (owner = $0 OR users.name = $0) AND (tags.id = $1 OR tags.name = $1)", (user, tag,))
+    cur.execute("SELECT tags.id FROM tags LEFT JOIN users ON users.id = tags.owner \
+        WHERE (owner = $0 OR users.name = $0) AND (tags.id = $1 OR tags.name = $1)", (user, tag,))
     tag_id = cur.fetchone()
     if tag_id:
         return tag_id[0]
