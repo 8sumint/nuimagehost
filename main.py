@@ -7,8 +7,6 @@ from PIL import ImageOps, Image as PILImage
 from PIL import GifImagePlugin
 from dataclasses import dataclass
 import io
-import email.utils
-
 
 import util
 
@@ -475,7 +473,7 @@ def r_upload():
     tag = request.args.get("t")
     
     if request.method == "POST":
-        post = request.args.get("json") or request.form.get("json")
+        json = request.args.get("json") or request.form.get("json")
                 
         date = datetime.datetime.now(datetime.timezone.utc)
         
@@ -485,7 +483,7 @@ def r_upload():
         image = request.files.get("file")
         if not image:
             error="no image specified or something"
-            if post:
+            if json:
                 return {
                     "success": False,
                     "error": error
@@ -515,7 +513,7 @@ def r_upload():
                 
         if filename.isspace():
             error="no filename provided"
-            if post:
+            if json:
                 return {
                     "success": False,
                     "error": error
@@ -527,7 +525,7 @@ def r_upload():
         if image.content_type not in ["image/" + t for t in [
             "png", "apng", "jpeg", "bmp", "gif", "heic", "jxl", "tiff", "webp"]]:
             error="unsupported image type"
-            if post:
+            if json:
                 return {
                     "success": False,
                     "error": error
@@ -541,7 +539,7 @@ def r_upload():
         cur.execute("SELECT id FROM images WHERE filename = ?", (filename,))
         if cur.fetchone():
             error="filename already in use"
-            if post:
+            if json:
                 return {
                     "success": False,
                     "error": error
@@ -569,7 +567,7 @@ def r_upload():
             tag_image(image_id, t)
         
         # redirect upon success
-        if post:
+        if json:
             res = {
                 "success": True,
                 "path": url_for("r_index") + filename
