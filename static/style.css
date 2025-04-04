@@ -170,10 +170,11 @@ a.sort.active, a:hover {
 	text-align: center;
 	width: 120px;
 	word-break: break-word;
+	line-height: 1;
 }
 
 .gallery-subtitle {
-	/* margin-top: 4px; */
+	margin-top: 4px;
 	text-align: center;
 	width: 120px;
 	font-size: 11px;
