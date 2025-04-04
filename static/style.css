@@ -287,6 +287,10 @@ input[type=checkbox] {
 	text-decoration: underline;
 }
 
+.fake-link-form.danger input:hover {
+	color: #a61212;
+}
+
 .public:after, .private:after {
 	content:'';
 	width: 6px;

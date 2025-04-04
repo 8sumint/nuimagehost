@@ -101,7 +101,7 @@
 							<input type="submit" value="untag,">
 						</form>
 						{% endif %}
-					<form action="/edit/delete?f={{image.id}}&p={{'home' if home else 'tag' if tag else 'user'}}&{{'t=' + tag.name if tag else ''}}" method="post" onsubmit="return confirm('Did you mean it?');" class="fake-link-form">
+					<form action="/edit/delete?f={{image.id}}&p={{'home' if home else 'tag' if tag else 'user'}}&{{'t=' + tag.name if tag else ''}}" method="post" onsubmit="return confirm('Did you mean it?');" class="fake-link-form danger">
 						<input type="submit" value="delete">
 					</form>
 						
