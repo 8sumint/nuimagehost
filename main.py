@@ -300,8 +300,10 @@ def generate_thumb(image_id):
     data = io.BytesIO(data)
     output = io.BytesIO()
     
+    gif = False
     with PILImage.open(data) as im:
         if getattr(im, "is_animated", False) and size <= 200000:
+            gif = True
             output = data
         else:
             im.thumbnail((thumb_size, thumb_size))
@@ -310,7 +312,7 @@ def generate_thumb(image_id):
             
     con.execute("INSERT OR REPLACE INTO thumbs VALUES (?, ?, ?, ?)", (
         image_id,
-        "image/webp",
+        "image/webp" if not gif else "image/gif",
         owner,
         output.getvalue()
         )
@@ -476,12 +478,22 @@ def r_logout():
 @app.route("/upload", methods=["GET", "POST"])
 @login_required
 def r_upload():
-    cur = get_db().cursor()
+
     tag = request.args.get("t")
+    wants_json = request.args.get("json") or request.form.get("json")
+
+    def error(e):
+        if wants_json:
+            return {
+                "success": False,
+                "error": e
+            }
+        else:
+            return render_template("upload.html", error=e, tag=tag)
+
+    cur = get_db().cursor()
     
     if request.method == "POST":
-        json = request.args.get("json") or request.form.get("json")
-                
         date = datetime.datetime.now(datetime.timezone.utc)
         
         filename_choice = request.form.get("filename") # keep | date | custom
@@ -489,70 +501,53 @@ def r_upload():
 
         image = request.files.get("file")
         if not image:
-            error="no image specified or something"
-            if json:
-                return {
-                    "success": False,
-                    "error": error
-                }
-            else:
-                return render_template("upload.html", error=error)
+            return error("no image specified or something")
 
         data = image.read()
 
-        orig_ext = "." + image.filename.split(".")[-1]
+        # figure out the real content type
+        with PILImage.open(io.BytesIO(data)) as im:
+            content_type = PILImage.MIME.get(im.format)
 
-        filename = image.filename
+        if content_type not in ["image/" + t for t in [
+            "png", "apng", "jpeg", "bmp", "gif", "heic", "jxl", "tiff", "webp"]]:
+            return error("unsupported image type")
+        
+        content_ext = content_type.split("/")[1]
+
         if filename_choice == "date":
             # use their local time if we know it
             try:
-                local = date - datetime.timedelta(minutes=int(request.headers.get("X-Timezone-Offset")))
+                local = date - datetime.timedelta(
+                    minutes=int(request.headers.get("X-Timezone-Offset")))
                 filename = format_datetime(local, "safe")
             except:
                 filename = format_datetime(date, "safe") 
-            filename += orig_ext
         elif filename_choice == "custom":
+            if not custom_filename:
+                error("custom-filename must be supplied if you want to use it")
             filename = custom_filename
-            if "." not in filename:
-                filename += orig_ext
-                
-        filename = safe_string(filename)
+
+        elif filename_choice == "keep":
+            filename = image.filename
+        else:
+            return error("filename must be one of keep, date, custom")
+        
+        # remove original extension (if any) in favour of one based on the content type
+        orig_ext = filename.split(".")[-1]
+        if orig_ext:
+            filename = filename.removesuffix("." + orig_ext)
+
+        filename = safe_string(filename + "." + content_ext)
                 
         if filename.isspace():
-            error="no filename provided"
-            if json:
-                return {
-                    "success": False,
-                    "error": error
-                }, 400
-            else:
-                return render_template("upload.html", error=error, tag=tag)
-            
-        
-        if image.content_type not in ["image/" + t for t in [
-            "png", "apng", "jpeg", "bmp", "gif", "heic", "jxl", "tiff", "webp"]]:
-            error="unsupported image type"
-            if json:
-                return {
-                    "success": False,
-                    "error": error
-                }, 400
-            else:
-                return render_template("upload.html", error=error, tag=tag)
-            
+            return error("no filename provided")
         
         con = get_db()
         cur = con.cursor()
         cur.execute("SELECT id FROM images WHERE filename = ?", (filename,))
         if cur.fetchone():
-            error="filename already in use"
-            if json:
-                return {
-                    "success": False,
-                    "error": error
-                }, 400
-            else:
-                return render_template("upload.html", error=error, tag=tag)
+            return error("filename already in use")
         
         # id PRIMARY KEY, filename, kind, owner, date_uploaded, data BLOB
         image_id = str(uuid.uuid4())
@@ -569,12 +564,12 @@ def r_upload():
         con.commit()
         
         if tag:
+            # add the tag we carried over from the tag page's upload button
             t = find_tag(user, tag)
-            print("tag for", user, tag, "is", t)
             tag_image(image_id, t)
         
         # redirect upon success
-        if json:
+        if wants_json:
             res = {
                 "success": True,
                 "path": url_for("r_index") + filename
@@ -589,7 +584,7 @@ def r_upload():
             else:
                 return redirect(url_for("r_index") + filename)
 
-    
+    # make sure to pass along the tag to be added from the url into the form
     return render_template("upload.html", tag=tag)
 
 
@@ -605,6 +600,7 @@ def r_details():
         if me != image.owner:
             # don't show priv tags here
             image.tags = [t for t in image.tags if t.public]
+
         available_tags = get_user_tags(me)
         available_tags.extend(get_global_tags())
         available_tags = [t for t in available_tags if t not in image.tags]
