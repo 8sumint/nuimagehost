@@ -243,6 +243,8 @@ def sort_builder(sort):
         return " ORDER BY images.date_uploaded ASC "
     elif sort == "lex":
         return " ORDER BY images.filename ASC "
+    elif sort == "invlex":
+        return " ORDER BY images.filename DESC "
     else:
         return ""
     

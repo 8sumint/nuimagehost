@@ -15,7 +15,9 @@
 			<span class="subtle">
 				(
 				{% for option in ["new", "old", "lex"] -%}
-					<a href="?sort={{option}}" class="sort {% if sort == option %}active{% endif %}">{{option}}</a>
+					{% if sort == "lex" and option == "lex" %} {% set link_option="invlex" %} {% endif %}
+					{% if sort == "invlex" and option == "lex" %} {% set link_option="lex" %} {% endif %}
+					<a href="?sort={{link_option if link_option else option}}" class="sort {% if sort == option or link_option %}active{% endif %}">{{option}}</a>
 				{% endfor -%}
 				)
 			</span>
