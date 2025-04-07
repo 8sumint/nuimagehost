@@ -9,7 +9,10 @@ const onFormSubmit = async (e) => {
 	const form = document.querySelector('form');
 	const formData = new FormData(form);
 
-
+	const submitButton = document.querySelector('.submit-button');
+	submitButton.querySelector("span").hidden = true;
+	submitButton.querySelector("img").hidden = false;
+	submitButton.disabled = true;
 
 	const response = await fetch(form.action, {
 		method: form.method,
@@ -33,11 +36,19 @@ const onFormSubmit = async (e) => {
 		window.location.href = json.redirect;
 	} else if (json.path) {
 		window.location.href = json.path;
+		// if we don't actually change page, go home
+		setTimeout(() => {
+			window.location.href = "/";
+		}, 1000)
 	} else if (json.error) {
 		const errorDiv = document.querySelector('div.error');
 		errorDiv.innerHTML = json.error;
 		errorDiv.classList.remove('hidden');
 	}
+
+	submitButton.querySelector("span").hidden = false;
+	submitButton.querySelector("img").hidden = true;
+	submitButton.disabled = false;
 };
 
 const validate = () => {

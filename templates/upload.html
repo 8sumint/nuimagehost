@@ -37,7 +37,10 @@
 			{%- endif %}
 
 			<input type="checkbox" name="json" class="hidden" /></span>
-			<input class="submit-button" type="submit" value="upload" />
+			<button class="submit-button" type="submit">
+				<span>upload</span>
+				<img hidden src="/static/throbber.gif" />
+			</button>
 		</form>
 	</div>
 	<script src="/static/upload.js"></script>

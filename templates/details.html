@@ -1,15 +1,12 @@
 {% extends 'base.html' %}
+{% from 'gallery.html' import imagebox %}
 
 {% block content %}
 <div class="box">
 		<div class="title miku">Image Details <a href="/" class="subtle">(back)</a></div>
 		<div class="details">
 			{% if image %}
-			<div class="imagebox">
-				<a href="/{{image.filename}}">
-					<img src="thumbs/{{image.id}}">
-				</a>
-			</div>
+			{{ imagebox(image) }}
 			<table>
 				<tr>
 					<td width="100"><b>Filename:</b></td>

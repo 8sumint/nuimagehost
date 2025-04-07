@@ -350,6 +350,7 @@ def r_image(path):
     response = make_response(data)
     response.last_modified = date
     response.headers.set("Content-Type", kind)
+    response.headers.set("Content-Disposition", "inline")
     return response
 
 @app.route("/thumbs/<path:path>")
@@ -501,21 +502,30 @@ def r_upload():
         filename_choice = request.form.get("filename") # keep | date | custom
         custom_filename = request.form.get("custom-filename")
 
-        image = request.files.get("file")
-        if not image:
+        file = request.files.get("file")
+        if not file:
             return error("no image specified or something")
 
-        data = image.read()
-
-        # figure out the real content type
-        with PILImage.open(io.BytesIO(data)) as im:
-            content_type = PILImage.MIME.get(im.format)
-
-        if content_type not in ["image/" + t for t in [
-            "png", "apng", "jpeg", "bmp", "gif", "heic", "jxl", "tiff", "webp"]]:
-            return error("unsupported image type")
+        data = file.read()
         
-        content_ext = content_type.split("/")[1]
+        preserve_ext = False
+        if file.content_type.startswith("audio/") or file.content_type.startswith("video/"):
+            # be permissive here
+            content_type = file.content_type
+            preserve_ext = True
+        else:
+            # figure out the real content type
+            try:
+                with PILImage.open(io.BytesIO(data)) as im:
+                    content_type = PILImage.MIME.get(im.format)
+            except:
+                return error("unsupported image type")
+
+            if content_type not in ["image/" + t for t in [
+                "png", "apng", "jpeg", "bmp", "gif", "heic", "jxl", "tiff", "webp"]]:        
+                return error("unsupported image type")
+        
+            content_ext = content_type.split("/")[1]
 
         if filename_choice == "date":
             # use their local time if we know it
@@ -531,16 +541,19 @@ def r_upload():
             filename = custom_filename
 
         elif filename_choice == "keep":
-            filename = image.filename
+            filename = file.filename
         else:
             return error("filename must be one of keep, date, custom")
         
-        # remove original extension (if any) in favour of one based on the content type
-        orig_ext = filename.split(".")[-1]
-        if orig_ext:
-            filename = filename.removesuffix("." + orig_ext)
+        if preserve_ext:
+            filename = safe_string(filename)
+        else:
+            # remove original extension (if any) in favour of one based on the content type
+            orig_ext = filename.split(".")[-1]
+            if orig_ext:
+                filename = filename.removesuffix("." + orig_ext)
 
-        filename = safe_string(filename + "." + content_ext)
+            filename = safe_string(filename + "." + content_ext)
                 
         if filename.isspace():
             return error("no filename provided")
@@ -557,7 +570,7 @@ def r_upload():
         con.execute("INSERT INTO images VALUES (?, ?, ?, ?, ?, ?)", (
             image_id, 
             filename, 
-            image.content_type,
+            file.content_type,
             user,
             datetime.datetime.now(),
             data,

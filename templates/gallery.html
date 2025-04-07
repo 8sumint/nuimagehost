@@ -1,5 +1,15 @@
 {% extends 'base.html' %}
 
+{% macro imagebox(image) -%}
+	<div class="imagebox">
+		{% if image.kind.startswith("image/") or image.kind.startswith("image/") %}
+		<img src="/thumbs/{{image.id}}">
+		{% else %}
+		<img class="icon" src="/static/icon/{{ image.kind.split('/')[0] }}.png">
+		{% endif %}
+	</div>
+{%- endmacro %}
+
 {% block content %}
 	<div class="box wide">
 		<div class="title pink">
@@ -66,9 +76,6 @@
 			</span>
 			{% endif %}
 		</div>
-		
-
-		
 
 		{%- if auth %}
 		<div class="gallery">
@@ -85,9 +92,9 @@
 			{% for image in images %}
 			<div class="gallery-item">
 				<a href="/{{image.filename}}">
-					<div class="imagebox">
-						<img src="/thumbs/{{image.id}}">
-					</div>
+					
+					{{ imagebox(image) }}
+
 					<div class="gallery-title {%if not image.public%}private{%endif%}">
 						{{image.filename}}</div>
 						<!-- {% if not image.public %}
@@ -122,9 +129,9 @@
 			{%- for image in images %}
 			<div class="gallery-item">
 				<a href="/{{image.filename}}">
-					<div class="imagebox">
-						<img src="/thumbs/{{image.id}}">
-					</div>
+					
+					{{ imagebox(image) }}
+
 					<div class="gallery-title">
 						{{image.filename}}
 					</div>
