@@ -146,10 +146,13 @@ window.addEventListener('dragover', (e) => {
 
 window.addEventListener('paste', (e) => {
 	if (e.clipboardData.files.length) {
-		document.querySelector('input[type="file"]').files =
-			e.clipboardData.files;
+		// some firefox bug causes the clipboardData fileList to disappear once
+		// it gets put in the <input>. making a new DataTransfer like this works fine
+		let dt = new DataTransfer();
+		dt.items.add(e.clipboardData.files.item(0));
+		document.querySelector('input[type="file"]').files = dt.files;
 	}
-    validate();
+	validate();
 });
 
 
