@@ -2,7 +2,7 @@
 
 {% macro imagebox(image) -%}
 	<div class="imagebox">
-		{% if image.kind.startswith("image/") or image.kind.startswith("image/") %}
+		{% if image.kind.startswith("image/") %}
 		<img src="/thumbs/{{image.id}}">
 		{% else %}
 		<img class="icon" src="/static/icon/{{ image.kind.split('/')[0] }}.png">
