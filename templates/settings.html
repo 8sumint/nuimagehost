@@ -1,0 +1,51 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="box">
+	<div class="title orange">User settings</div>
+	<div class="details">
+		<span>hi, {{ auth }}!</span>
+        <p>(reserved for future expansion)</p>
+        <h3 class="my-4">sessions</h3>
+        <span>you can use them as tokens in an authorization header. they also come free in ur cookies. they won't expire.</span>
+        {% for s in sessions %}
+        <div class="my-4">
+            <code class="dotdotdot">{{ s[0] }}</code>
+            <div>
+                since <code title="{{s[1]|format_datetime}} UTC">{{ s[1]|format_datetime('short') }}</code> - 
+                
+                {% if s[0] == request_session %}
+                <form action="/logout" method="post" class="fake-link-form">
+                    <input type="submit" value="logout">
+                </form>
+                {% else %}
+                <form action="/logout" method="post" class="fake-link-form danger">
+                    <input type="hidden" name="session" value="{{s[0]}}" />
+                    <input type="submit" value="kill">
+                </form>
+                {% endif %}
+            </div>
+        </div>
+        {% endfor %}
+        <div>
+          <form action="/login" method="post" class="fake-link-form danger">
+            <input type="hidden" name="session" value="{{request_session}}" />
+            <input type="submit" value="create new random">
+        </form>  
+        </div>
+        <hr>
+        <div>
+            <span class="mubtle">or create a custom token (stored hashed)</span>
+
+            <div class="">
+                <form action="/login" method="post" class="fake-link-form">
+                    <input type="text" class="subtle" name="custom" placeholder="dXNlcjpwYXM=" required minlength="5"/>
+                    <input type="submit" value="create new token">
+                </form>
+            </div>
+        </div>
+        
+	</div>
+    
+</div>
+{% endblock %}

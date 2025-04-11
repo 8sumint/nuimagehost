@@ -45,6 +45,9 @@
 			{%- endif %}
 			{% if auth %}
 				<span class="auth">
+					<form action="/settings" method="get" class="fake-link-form logout">
+						<input type="submit" value="setup">,
+					</form>
 					<form action="/logout" method="post" class="fake-link-form logout">
 						<input type="submit" value="bye">
 					</form>

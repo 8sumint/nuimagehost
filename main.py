@@ -1,4 +1,4 @@
-from flask import Flask, g, render_template, request, make_response, redirect, url_for
+from flask import Flask, Response, g, render_template, request, make_response, redirect, url_for
 import sqlite3
 from functools import wraps
 import uuid
@@ -7,6 +7,8 @@ from PIL import ImageOps, Image as PILImage
 from PIL import GifImagePlugin
 from dataclasses import dataclass
 import io
+import pyrfc6266
+import hashlib
 
 import util
 
@@ -14,6 +16,7 @@ app = Flask(__name__)
 app.url_map.strict_slashes = False
 
 DATABASE = "theimagehost.db"
+SUPPORTED_IMAGE_TYPES = ["image/" + t for t in ["png", "apng", "jpeg", "bmp", "gif", "heic", "jxl", "tiff", "webp"]]
 
 def get_db():
     db = getattr(g, "_database", None)
@@ -50,25 +53,34 @@ def safe_string(v: str):
     v = v.replace("*", ".")
     return v
 
+def rowdate(date):
+    return datetime.datetime.strptime(date, "%Y-%m-%d %H:%M:%S.%f").replace(tzinfo=datetime.timezone.utc)
+
 def get_sessions():
     cur = get_db().cursor()
     sessions = cur.execute("SELECT session, owner, date_created FROM sessions").fetchall()
     return sessions
 
-def get_session_ids():
-    return [s[0] for s in get_sessions()]
-
 def request_session():
-    return request.cookies.get("session") or request.headers.get("Authorization")
+    auth = request.headers.get("Authorization")
+    if auth:
+        auth = auth.split()[-1]
+    return auth or request.cookies.get("session")
 
-def session_user():
+def hashed(s):
+    if not s:
+        return None
+    return hashlib.sha256(s.encode(encoding="UTF-8")).hexdigest()
+
+def session_user(session=None):
     sessions = get_sessions()
-    maybe = next((s for s in sessions if s[0] == request_session()), None)
+    session = session if session else request_session()
+    maybe = next((s for s in sessions if s[0] == session or s[0] == hashed(session)), None)
     if maybe:
         return maybe[1]
 
-def new_session(user):
-    session = str(uuid.uuid4())
+def new_session(user, custom=None):
+    session = custom if custom else str(uuid.uuid4())
     now = datetime.datetime.now()
     con = get_db()
     con.execute("INSERT INTO sessions VALUES (?, ?, ?)", (session, user, now))
@@ -79,6 +91,10 @@ def end_session(session):
     con = get_db()
     con.execute("DELETE FROM sessions WHERE session = ?", (session,))
     con.commit()
+    
+def list_user_sessions(user):
+    sessions = get_sessions()
+    return [[s[0], rowdate(s[2])] for s in sessions if s[1] == user]
     
 username_cache = {}
 def username(user):
@@ -202,9 +218,6 @@ def update_tag(tag_id, name, public, color=None):
     con.execute("UPDATE tags SET name=?, public=?, color=? WHERE id = ?", (name, public, color, tag_id,))
     con.commit()
 
-def rowdate(date):
-    return datetime.datetime.strptime(date, "%Y-%m-%d %H:%M:%S.%f").replace(tzinfo=datetime.timezone.utc)
-
 def row2image(row):
     id, filename, kind, owner, date_uploaded, size = row
     size=util.HumanBytes.format(size)
@@ -326,7 +339,7 @@ def login_required(function_to_protect):
     def wrapper(*args, **kwargs):
         session = request_session()
         if session:
-            if session in get_session_ids():
+            if session_user(session):
                 return function_to_protect(*args, **kwargs)
             else:
                 return redirect(url_for("r_login"))
@@ -451,6 +464,25 @@ def r_user_tag(user, tag):
 @app.route("/login", methods=["GET", "POST"])
 def r_login():
     if request.method == "POST":
+        existing_session = request.form.get("session")
+        custom_token = request.form.get("custom")
+
+        if existing_session:
+            user = session_user(existing_session)
+            if user:
+                new_session(user)
+                return redirect(url_for("r_settings"))
+            else:
+                return "unauthorized", 401
+        elif custom_token:
+            user = session_user()
+            if user:
+                s = new_session(user, hashed(custom_token))
+                return redirect(url_for("r_settings"))
+            else:
+                return "unauthorized", 401
+            
+        
         cur = get_db().cursor()
         token = request.form.get("token")
         if not token:
@@ -473,45 +505,109 @@ def r_login():
     return render_template("login.html")
 
 @app.route("/logout", methods=["POST"])
+@login_required
 def r_logout():
+    req_s =  request.form.get("session")
+    if req_s:
+        if req_s not in [s[0] for s in list_user_sessions(session_user())]:
+            return "unauthorized", 401
+        end_session(req_s)
+        return redirect("/settings")
+    
     me = request_session()
     end_session(me)
     return redirect("/")
+    
 
-@app.route("/upload", methods=["GET", "POST"])
+@app.route("/upload", methods=["GET", "POST", "OPTIONS"])
 @login_required
 def r_upload():
+    MAX_UPLOAD_SIZE = 50000000 # bytes. 50mb. should be more than you'd ever want
+    
+    if request.method == "OPTIONS":
+        resp = Response(status=204) # no content
+        resp.headers.set("Allow", "OPTIONS, GET, POST")
+        resp.headers.set("Accept-Post", ", ".join(SUPPORTED_IMAGE_TYPES) + ", audio/*, video/*")
+        return resp
 
     tag = request.args.get("t")
+    
     wants_json = request.args.get("json") or request.form.get("json")
+    
+    disposition = request.headers.get("Content-Disposition")
+    wants_http = disposition.startswith("attachment") if disposition else False
 
     def error(e):
         if wants_json:
             return {
                 "success": False,
                 "error": e
-            }
+            }, 400
+        elif wants_http:
+            return (e, 400)
         else:
             return render_template("upload.html", error=e, tag=tag)
-
-    cur = get_db().cursor()
     
     if request.method == "POST":
-        date = datetime.datetime.now(datetime.timezone.utc)
         
-        filename_choice = request.form.get("filename") # keep | date | custom
-        custom_filename = request.form.get("custom-filename")
+        if request.content_type.startswith("multipart/form-data"):
+            filename_choice = request.form.get("filename") # keep | date | custom
+            custom_filename = request.form.get("custom-filename")
+            date = datetime.datetime.now(datetime.timezone.utc)
 
-        file = request.files.get("file")
-        if not file:
-            return error("no image specified or something")
+            file = request.files.get("file")
+            if not file:
+                return error("no image specified or something")
 
-        data = file.read()
+            data = file.read()
+            file_content_type = file.content_type
+            
+            if file.content_length > MAX_UPLOAD_SIZE:
+                return error("image too large.")
+            
+            if filename_choice == "date":
+                # use their local time if we know it
+                try:
+                    local = date - datetime.timedelta(
+                        minutes=int(request.headers.get("X-Timezone-Offset")))
+                    filename = format_datetime(local, "safe")
+                except:
+                    filename = format_datetime(date, "safe") 
+            elif filename_choice == "custom":
+                if not custom_filename:
+                    error("custom-filename must be supplied if you want to use it")
+                filename = custom_filename
+
+            elif filename_choice == "keep":
+                filename = file.filename
+            else:
+                return error("filename must be one of keep, date, custom")
+            
+            if filename.isspace():
+                return error("no filename provided")
+            
+        elif wants_http:
+            data = request.data
+            if not data:
+                return error("no image provided")
+            
+            file_content_type = request.content_type
+
+            filename = pyrfc6266.parse_filename(disposition)
+            if not filename:
+                filename = str(uuid.uuid4()) + "." + file_content_type.split("/")[1]
+            if request.content_length and request.content_length > MAX_UPLOAD_SIZE:
+                return error("image too large")
+            if len(data) > MAX_UPLOAD_SIZE:
+                return error("image too large.")
+            
+        else:
+            error("not sure how to handle this request")
         
         preserve_ext = False
-        if file.content_type.startswith("audio/") or file.content_type.startswith("video/"):
+        if file_content_type.startswith("audio/") or file_content_type.startswith("video/"):
             # be permissive here
-            content_type = file.content_type
+            content_type = file_content_type
             preserve_ext = True
         else:
             # figure out the real content type
@@ -519,32 +615,14 @@ def r_upload():
                 with PILImage.open(io.BytesIO(data)) as im:
                     content_type = PILImage.MIME.get(im.format)
             except:
-                return error("unsupported image type")
+                return error("unsupported image type (pil couldn't read it)")
 
-            if content_type not in ["image/" + t for t in [
-                "png", "apng", "jpeg", "bmp", "gif", "heic", "jxl", "tiff", "webp"]]:        
-                return error("unsupported image type")
+            if content_type not in SUPPORTED_IMAGE_TYPES:        
+                # assume we just don't know enough. perhaps this defeats the purpose
+                content_type = file_content_type
         
             content_ext = content_type.split("/")[1]
 
-        if filename_choice == "date":
-            # use their local time if we know it
-            try:
-                local = date - datetime.timedelta(
-                    minutes=int(request.headers.get("X-Timezone-Offset")))
-                filename = format_datetime(local, "safe")
-            except:
-                filename = format_datetime(date, "safe") 
-        elif filename_choice == "custom":
-            if not custom_filename:
-                error("custom-filename must be supplied if you want to use it")
-            filename = custom_filename
-
-        elif filename_choice == "keep":
-            filename = file.filename
-        else:
-            return error("filename must be one of keep, date, custom")
-        
         if preserve_ext:
             filename = safe_string(filename)
         else:
@@ -554,23 +632,20 @@ def r_upload():
                 filename = filename.removesuffix("." + orig_ext)
 
             filename = safe_string(filename + "." + content_ext)
-                
-        if filename.isspace():
-            return error("no filename provided")
-        
+            
         con = get_db()
         cur = con.cursor()
         cur.execute("SELECT id FROM images WHERE filename = ?", (filename,))
         if cur.fetchone():
             return error("filename already in use")
-        
+                
         # id PRIMARY KEY, filename, kind, owner, date_uploaded, data BLOB
         image_id = str(uuid.uuid4())
         user = session_user()
         con.execute("INSERT INTO images VALUES (?, ?, ?, ?, ?, ?)", (
             image_id, 
             filename, 
-            file.content_type,
+            content_type,
             user,
             datetime.datetime.now(),
             data,
@@ -582,22 +657,29 @@ def r_upload():
             # add the tag we carried over from the tag page's upload button
             t = find_tag(user, tag)
             tag_image(image_id, t)
-        
+            
+                
         # redirect upon success
+        image_url = url_for("r_index") + filename
+
         if wants_json:
             res = {
                 "success": True,
-                "path": url_for("r_index") + filename
+                "path": image_url
             }
             if tag:
                 res['redirect'] = "/~" + username(user) + "/" + tag
                 
             return res
+        elif wants_http:
+            resp = Response(status=201) # created
+            resp.headers.set("Location", image_url)
+            return resp
         else:
             if tag:
                 return redirect(url_for("r_index") + "/~" + username(user) + "/" + tag)
             else:
-                return redirect(url_for("r_index") + filename)
+                return redirect(image_url)
 
     # make sure to pass along the tag to be added from the url into the form
     return render_template("upload.html", tag=tag)
@@ -773,3 +855,17 @@ def r_details_tag_new():
         tag_image(for_image, tag_id)
     
     return redirect(url_for("r_details_tag", t=tag_id))
+
+@app.route("/settings")
+@login_required
+def r_settings():
+    user = session_user()
+    sessions = list_user_sessions(user)
+    
+    return render_template(
+        "settings.html", 
+        user=user, 
+        auth=username(user), 
+        sessions=sessions, 
+        request_session=request_session()
+    )

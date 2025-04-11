@@ -41,6 +41,7 @@ a.sort.active, a:hover {
 	background-image: url('/static/alphathing.png');
 	background-position: top right;
 	background-repeat: repeat-y;
+	image-rendering: pixelated;
 }
 
 .title.blue {
@@ -65,6 +66,10 @@ a.sort.active, a:hover {
 
 .subtle {
 	font-size: 11px;
+}
+
+.mubtle {
+	font-size: 14px;
 }
 
 .page-form {
@@ -147,6 +152,11 @@ a.sort.active, a:hover {
 
 .my-4 {
 	margin-top: 4px;
+	margin-bottom: 4px;
+}
+
+.my-8 {
+	margin-top: 8px;
 	margin-bottom: 4px;
 }
 
@@ -265,7 +275,7 @@ input[type=checkbox] {
 	margin: 0;
 }
 
-.fake-link-form input, 
+.fake-link-form input[type="submit"], 
 .fake-link-form button {
 	display: inline;
 	font-size: inherit;
@@ -277,17 +287,17 @@ input[type=checkbox] {
 	cursor: pointer;
 }
 
-.fake-link-form input {
+.fake-link-form input[type="submit"] {
 	font-size: 11px;
 	font-weight: bold;
 }
 
-.fake-link-form input:hover,
+.fake-link-form input[type="submit"]:hover,
 .fake-link-form button:hover {
 	text-decoration: underline;
 }
 
-.fake-link-form.danger input:hover {
+.fake-link-form.danger input[type="submit"]:hover {
 	color: #a61212;
 }
 
@@ -324,6 +334,7 @@ input[type=checkbox] {
 }
 .auth:hover .logout {
 	display: inline;
+	padding: 1em 0;
 }
 
 .edit-tag * {
@@ -352,4 +363,17 @@ input[type=checkbox] {
 	border-radius: 999px;
 	background-color: var(--color);
 	cursor: pointer;
+}
+
+hr {
+	margin-top: 16px;
+	margin-bottom: 10px;
+	border:0;
+	border-top: 1px solid #bbb;
+}
+
+.dotdotdot {
+	overflow: clip;
+	text-overflow: ellipsis;
+	display: block;
 }
