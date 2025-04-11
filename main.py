@@ -65,7 +65,8 @@ def request_session():
     auth = request.headers.get("Authorization")
     if auth:
         auth = auth.split()[-1]
-    return auth or request.cookies.get("session")
+    the = auth or request.cookies.get("session") or request.headers.get("Soju-Username")
+    return the
 
 def hashed(s):
     if not s:
@@ -550,7 +551,7 @@ def r_upload():
     
     if request.method == "POST":
         
-        if request.content_type.startswith("multipart/form-data"):
+        if request.content_type and request.content_type.startswith("multipart/form-data"):
             filename_choice = request.form.get("filename") # keep | date | custom
             custom_filename = request.form.get("custom-filename")
             date = datetime.datetime.now(datetime.timezone.utc)
@@ -591,7 +592,7 @@ def r_upload():
             if not data:
                 return error("no image provided")
             
-            file_content_type = request.content_type
+            file_content_type = request.content_type or ""
 
             filename = pyrfc6266.parse_filename(disposition)
             if not filename:
@@ -632,13 +633,24 @@ def r_upload():
                 filename = filename.removesuffix("." + orig_ext)
 
             filename = safe_string(filename + "." + content_ext)
-            
+        
         con = get_db()
         cur = con.cursor()
-        cur.execute("SELECT id FROM images WHERE filename = ?", (filename,))
-        if cur.fetchone():
-            return error("filename already in use")
-                
+            
+        # anti-clash mechanism
+        parts = filename.rsplit(".", 1)
+        stem = parts[0]
+        ext = "." + parts[1] if len(parts) > 1 else ""
+        uniquename = lambda n: stem + "_" + str(n) + ext if n > 0 else stem + ext
+        find_image = lambda filename: cur.execute("SELECT id FROM images WHERE filename = ?", (filename,)) and cur.fetchone()
+
+        n = 0
+        while find_image(uniquename(n)):
+            n += 1
+            
+        filename = uniquename(n)
+        # end of anti-clash mechanism
+            
         # id PRIMARY KEY, filename, kind, owner, date_uploaded, data BLOB
         image_id = str(uuid.uuid4())
         user = session_user()
@@ -660,7 +672,7 @@ def r_upload():
             
                 
         # redirect upon success
-        image_url = url_for("r_index") + filename
+        image_url = url_for("r_index", _external=True) + filename
 
         if wants_json:
             res = {
