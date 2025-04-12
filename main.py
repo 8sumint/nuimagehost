@@ -521,6 +521,7 @@ def r_logout():
     
 
 @app.route("/upload", methods=["GET", "POST", "OPTIONS"])
+@app.route("/uploads", methods=["GET", "POST", "OPTIONS"])
 @login_required
 def r_upload():
     MAX_UPLOAD_SIZE = 50000000 # bytes. 50mb. should be more than you'd ever want
