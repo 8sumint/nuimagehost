@@ -54,7 +54,11 @@ def safe_string(v: str):
     return v
 
 def rowdate(date):
-    return datetime.datetime.strptime(date, "%Y-%m-%d %H:%M:%S.%f").replace(tzinfo=datetime.timezone.utc)
+    try:
+        timestamp = datetime.strptime(date, '%Y-%m-%d %H:%M:%S.%f')
+    except ValueError:
+        timestamp = datetime.strptime(date, '%Y-%m-%d %H:%M:%S')
+    return timestamp.replace(tzinfo=datetime.timezone.utc)
 
 def get_sessions():
     cur = get_db().cursor()
