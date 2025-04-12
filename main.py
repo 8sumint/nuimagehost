@@ -651,7 +651,12 @@ def r_upload():
             
         filename = uniquename(n)
         # end of anti-clash mechanism
-            
+        
+        creation_date = datetime.datetime.now()
+        maybe_creation_ts = request.args.get("datecreated")
+        if maybe_creation_ts:
+            creation_date = datetime.datetime.fromtimestamp(float(maybe_creation_ts))
+
         # id PRIMARY KEY, filename, kind, owner, date_uploaded, data BLOB
         image_id = str(uuid.uuid4())
         user = session_user()
@@ -660,7 +665,7 @@ def r_upload():
             filename, 
             content_type,
             user,
-            datetime.datetime.now(),
+            creation_date,
             data,
             )
         )
