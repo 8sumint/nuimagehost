@@ -256,9 +256,9 @@ def get_tag_owner(tag_id):
     
 def sort_builder(sort):
     if sort == "new":
-        return " ORDER BY images.date_uploaded DESC "
+        return " ORDER BY images.date_uploaded DESC, images.filename ASC "
     elif sort == "old":
-        return " ORDER BY images.date_uploaded ASC "
+        return " ORDER BY images.date_uploaded ASC, images.filename ASC "
     elif sort == "lex":
         return " ORDER BY images.filename ASC "
     elif sort == "invlex":
