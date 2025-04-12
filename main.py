@@ -622,7 +622,7 @@ def r_upload():
                     content_type = PILImage.MIME.get(im.format)
                     im.getexif().clear()
                     outdata = io.BytesIO()
-                    im.save(outdata, format=im.format)
+                    im.save(outdata, format=im.format, quality=95)
                     data = outdata.getvalue()
             except:
                 return error("unsupported image type (pil couldn't read it)")
