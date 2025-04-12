@@ -6,7 +6,9 @@
 		<div class="title miku">Image Details <a href="/" class="subtle">(back)</a></div>
 		<div class="details">
 			{% if image %}
-			{{ imagebox(image) }}
+			<a href="/{{image.filename}}">
+				{{ imagebox(image) }}
+			</a>
 			<table>
 				<tr>
 					<td width="100"><b>Filename:</b></td>
