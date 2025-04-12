@@ -55,9 +55,9 @@ def safe_string(v: str):
 
 def rowdate(date):
     try:
-        timestamp = datetime.strptime(date, '%Y-%m-%d %H:%M:%S.%f')
+        timestamp = datetime.datetime.strptime(date, '%Y-%m-%d %H:%M:%S.%f')
     except ValueError:
-        timestamp = datetime.strptime(date, '%Y-%m-%d %H:%M:%S')
+        timestamp = datetime.datetime.strptime(date, '%Y-%m-%d %H:%M:%S')
     return timestamp.replace(tzinfo=datetime.timezone.utc)
 
 def get_sessions():
