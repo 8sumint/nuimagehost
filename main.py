@@ -620,14 +620,22 @@ def r_upload():
             try:
                 with PILImage.open(io.BytesIO(data)) as im:
                     content_type = PILImage.MIME.get(im.format)
+                    im.getexif().clear()
+                    outdata = io.BytesIO()
+                    im.save(outdata, format=im.format)
+                    data = outdata.getvalue()
             except:
                 return error("unsupported image type (pil couldn't read it)")
+            
+            if content_type == "image/mpo":
+                content_type = "image/jpeg" # hack. idk why
 
             if content_type not in SUPPORTED_IMAGE_TYPES:        
                 # assume we just don't know enough. perhaps this defeats the purpose
-                content_type = file_content_type
-        
-            content_ext = content_type.split("/")[1]
+                content_type = file_content_type or "image/" + filename.split(".")[-1]
+                preserve_ext = True
+                
+            content_ext = content_type.split("/")[-1]
 
         if preserve_ext:
             filename = safe_string(filename)
