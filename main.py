@@ -69,7 +69,7 @@ def request_session():
     auth = request.headers.get("Authorization")
     if auth:
         auth = auth.split()[-1]
-    the = auth or request.cookies.get("session") or request.headers.get("Soju-Username")
+    the = auth or request.cookies.get("session") #or request.headers.get("Soju-Username")
     return the
 
 def hashed(s):
