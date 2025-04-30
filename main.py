@@ -618,11 +618,12 @@ def r_upload():
             # figure out the real content type
             try:
                 with PILImage.open(io.BytesIO(data)) as im:
-                    content_type = PILImage.MIME.get(im.format)
+                    imformat = im.format
+                    content_type = PILImage.MIME.get(imformat)
                     im = ImageOps.exif_transpose(im)
                     im.getexif().clear()
                     outdata = io.BytesIO()
-                    im.save(outdata, format=im.format, quality=95)
+                    im.save(outdata, format=imformat, quality=95)
                     data = outdata.getvalue()
             except:
                 return error("unsupported image type (pil couldn't read it)")
