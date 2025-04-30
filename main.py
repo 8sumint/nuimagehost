@@ -327,7 +327,6 @@ def generate_thumb(image_id):
             output = data
         else:
             im.thumbnail((thumb_size, thumb_size))
-            im = ImageOps.exif_transpose(im)
             im.save(output, "webp")
             
     con.execute("INSERT OR REPLACE INTO thumbs VALUES (?, ?, ?, ?)", (
@@ -620,6 +619,7 @@ def r_upload():
             try:
                 with PILImage.open(io.BytesIO(data)) as im:
                     content_type = PILImage.MIME.get(im.format)
+                    im = ImageOps.exif_transpose(im)
                     im.getexif().clear()
                     outdata = io.BytesIO()
                     im.save(outdata, format=im.format, quality=95)
