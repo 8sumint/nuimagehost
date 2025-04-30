@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import io
 import pyrfc6266
 import hashlib
+import sys
 
 import util
 
@@ -23,6 +24,20 @@ def get_db():
     if db is None:
         db = g._database = sqlite3.connect(DATABASE)
     return db
+
+# check required migration
+def check_migration():
+    required = 2
+
+    from initialize import get_current_migration
+    con = sqlite3.connect(DATABASE)
+    current = get_current_migration(con)
+    if current != required:
+        print(f"fatal: database has migration {current} but we require {required}")
+        sys.exit(1)
+    else:
+        print(f"migrations ok ({current})")
+check_migration()
 
 @app.teardown_appcontext
 def close_connection(exception):
@@ -133,6 +148,7 @@ class ImageInfo:
     size: str
     tags: list[Tag]
     public: bool
+    hits: int
     
 def row2tag(row):
     if not row:
@@ -224,18 +240,18 @@ def update_tag(tag_id, name, public, color=None):
     con.commit()
 
 def row2image(row):
-    id, filename, kind, owner, date_uploaded, size = row
+    id, filename, kind, owner, date_uploaded, size, hits = row
     size=util.HumanBytes.format(size)
     date_uploaded = rowdate(date_uploaded)
 
     tags = get_image_tags(id)
     public = any(t.public for t in tags)
     owner_name = username(owner)
-    return ImageInfo(id, filename, kind, owner, owner_name, date_uploaded, size, tags, public)
+    return ImageInfo(id, filename, kind, owner, owner_name, date_uploaded, size, tags, public, hits)
 
 def get_image_info(image_id):
     cur = get_db().cursor()
-    cur.execute("SELECT id, filename, kind, owner, date_uploaded, length(data) FROM images WHERE id = ?", (image_id,))
+    cur.execute("SELECT id, filename, kind, owner, date_uploaded, length(data), hits FROM images WHERE id = ?", (image_id,))
     row = cur.fetchone()
     if row:
         return row2image(row)
@@ -268,14 +284,14 @@ def sort_builder(sort):
     
 def get_user_images(user, sort):
     cur = get_db().cursor()
-    cur.execute("SELECT id, filename, kind, owner, date_uploaded, length(data) \
+    cur.execute("SELECT id, filename, kind, owner, date_uploaded, length(data), hits \
         FROM images WHERE owner = ?" + sort_builder(sort), (user,))
     rows = cur.fetchall()
     return [row2image(row) for row in rows]
 
 def get_tag_images(tag_id, sort):
     cur = get_db().cursor()
-    cur.execute("SELECT images.id, filename, kind, images.owner, date_uploaded, length(data) FROM imagetags \
+    cur.execute("SELECT images.id, filename, kind, images.owner, date_uploaded, length(data), hits FROM imagetags \
         LEFT JOIN images ON images.id = imagetags.image \
         WHERE imagetags.tag = ? GROUP BY images.id" + sort_builder(sort), (tag_id,))
     rows = cur.fetchall()
@@ -283,7 +299,7 @@ def get_tag_images(tag_id, sort):
     
 def get_public_images(sort):
     cur = get_db().cursor()
-    cur.execute("SELECT images.id, filename, kind, images.owner, date_uploaded, length(data) FROM imagetags \
+    cur.execute("SELECT images.id, filename, kind, images.owner, date_uploaded, length(data), hits FROM imagetags \
         LEFT JOIN images ON images.id = imagetags.image \
         LEFT JOIN tags ON tags.id = imagetags.tag \
         WHERE tags.public = 1 GROUP BY images.id" + sort_builder(sort))
@@ -292,7 +308,7 @@ def get_public_images(sort):
 
 def get_user_visible_images(user, sort):
     cur = get_db().cursor()
-    cur.execute("SELECT images.id, filename, kind, images.owner, date_uploaded, length(data) FROM images \
+    cur.execute("SELECT images.id, filename, kind, images.owner, date_uploaded, length(data), hits FROM images \
         LEFT JOIN imagetags ON images.id = imagetags.image \
         LEFT JOIN tags ON tags.id = imagetags.tag \
         WHERE tags.public = 1 OR images.owner = ? GROUP BY images.id" + sort_builder(sort), (user,))
@@ -301,7 +317,7 @@ def get_user_visible_images(user, sort):
 
 def get_user_public_images(user, sort):
     cur = get_db().cursor()
-    cur.execute("SELECT images.id, filename, kind, images.owner, date_uploaded, length(data) FROM images \
+    cur.execute("SELECT images.id, filename, kind, images.owner, date_uploaded, length(data), hits FROM images \
         LEFT JOIN imagetags ON images.id = imagetags.image \
         LEFT JOIN tags ON tags.id = imagetags.tag \
         WHERE tags.public = 1 AND images.owner = ? GROUP BY images.id" + sort_builder(sort), (user,))
@@ -355,15 +371,19 @@ def login_required(function_to_protect):
 @app.route("/<path:path>")
 @app.route("/image/<path:path>")
 def r_image(path):
-    cur = get_db().cursor()
-    cur.execute("SELECT kind, owner, date_uploaded, data FROM images WHERE filename = $0 OR id = $0", (path,))
+    con = get_db()
+    cur = con.cursor()
+    cur.execute("SELECT id, kind, owner, date_uploaded, data FROM images WHERE filename = $0 OR id = $0", (path,))
     maybe = cur.fetchone()
     if maybe:
-        kind, owner, date_uploaded, data = maybe
+        id, kind, owner, date_uploaded, data = maybe
     else:
         return "404", 404
     date = rowdate(date_uploaded)
     
+    cur.execute("UPDATE images SET hits = hits + 1 WHERE id = ?", (id,))
+    con.commit()
+
     response = make_response(data)
     response.last_modified = date
     response.headers.set("Content-Type", kind)
