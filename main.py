@@ -330,7 +330,12 @@ def generate_thumb(image_id):
     con = get_db()
     cur = con.cursor()
     cur.execute("SELECT kind, owner, data FROM images WHERE id = ?", (image_id,))
-    kind, owner, data = cur.fetchone()
+    row = cur.fetchone()
+    
+    if not row:
+        return
+    
+    kind, owner, data = row
     
     size = len(data)
     data = io.BytesIO(data)
@@ -393,7 +398,7 @@ def r_image(path):
 @app.route("/thumbs/<path:path>")
 def r_thumbs(path, retry=False):
     cur = get_db().cursor()
-    cur.execute("SELECT kind, owner, data FROM thumbs WHERE id = ?", (path,))
+    cur.execute("SELECT kind, owner, data FROM thumbs WHERE id = ? OR id = ?", (path, path.split(".")[0]))
     
     maybe = cur.fetchone()
     if maybe:
@@ -743,6 +748,9 @@ def r_details():
         return render_template("details.html"), 404
     
     image = get_image_info(f)
+    if not image:
+        return render_template("details.html"), 404
+    
     me = session_user()
     if me:
         if me != image.owner:
