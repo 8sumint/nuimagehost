@@ -98,7 +98,7 @@
 					
 					{{ imagebox(image) }}
 
-					<div class="gallery-title {%if not image.public%}private{%endif%}">
+					<div class="gallery-title {%if not image.public%}private{%endif%}" {%if not image.public%}title="(priv)"{%endif%}>
 						{{image.filename}}</div>
 						<!-- {% if not image.public %}
 							<span class="priv">(priv)</span>
