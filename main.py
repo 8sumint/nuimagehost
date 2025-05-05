@@ -698,7 +698,7 @@ def r_upload():
         # id PRIMARY KEY, filename, kind, owner, date_uploaded, data BLOB
         image_id = str(uuid.uuid4())
         user = session_user()
-        con.execute("INSERT INTO images VALUES (?, ?, ?, ?, ?, ?)", (
+        con.execute("INSERT INTO images VALUES (?, ?, ?, ?, ?, ?, 0)", (
             image_id, 
             filename, 
             content_type,
