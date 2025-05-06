@@ -358,6 +358,14 @@ def generate_thumb(image_id):
         )
     )
     con.commit()
+    
+def not_found(message: "404"):
+    headers = {
+        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+        "Pragma": "no-cache",
+        "Expires": "0"
+    }
+    return Response(message, status=404, headers=headers)
 
 def login_required(function_to_protect):
     @wraps(function_to_protect)
@@ -383,7 +391,7 @@ def r_image(path):
     if maybe:
         id, kind, owner, date_uploaded, data = maybe
     else:
-        return "404", 404
+        return not_found()
     date = rowdate(date_uploaded)
     
     cur.execute("UPDATE images SET hits = hits + 1 WHERE id = ?", (id,))
@@ -408,7 +416,7 @@ def r_thumbs(path, retry=False):
         if not retry:
             generate_thumb(path)
             return r_thumbs(path, retry=True)
-        return "404", 404
+        return not_found()
     response = make_response(data)
     response.headers.set("Content-Type", kind)
     return response
@@ -473,7 +481,7 @@ def r_user(user):
 def r_user_tag(user, tag):
     tag_id = find_tag(user, tag)
     if not tag_id:
-        return "404", 404
+        return not_found()
     
     sort = request.args.get("sort") or "new"
     
@@ -745,11 +753,11 @@ def r_upload():
 def r_details():
     f = request.args.get("f")
     if not f:
-        return render_template("details.html"), 404
+        return not_found(render_template("details.html"))
     
     image = get_image_info(f)
     if not image:
-        return render_template("details.html"), 404
+        return not_found(render_template("details.html"))
     
     me = session_user()
     if me:
@@ -842,7 +850,7 @@ def r_edit_delete_tag():
     
     tag = get_tag(t)
     if not tag:
-        return "tag not found", 404
+        return not_found("tag not found")
     me = session_user()
     if tag.owner != me:
         return "unauthorized to edit tag" + tag.owner + me, 400
@@ -858,7 +866,7 @@ def r_edit_tag():
     
     tag = get_tag(tag)
     if not tag:
-        return "tag not found", 404
+        return not_found("tag not found")
     me = session_user()
     if tag.owner != me:
         return "unauthorized to edit tag" + tag.owner + me, 400
@@ -888,7 +896,7 @@ def r_details_tag():
     
     tag = get_tag(t)
     if not tag:
-        return render_template("tag.html"), 404
+        return not_found(render_template("tag.html"))
     me = session_user()
     if tag.owner != me:
         return "unauthorized to edit tag" + tag.owner + me, 400
