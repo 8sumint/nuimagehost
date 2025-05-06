@@ -359,7 +359,7 @@ def generate_thumb(image_id):
     )
     con.commit()
     
-def not_found(message: "404"):
+def not_found(message="404"):
     headers = {
         "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
         "Pragma": "no-cache",
