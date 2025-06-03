@@ -654,11 +654,12 @@ def r_upload():
                 with PILImage.open(io.BytesIO(data)) as im:
                     imformat = im.format
                     content_type = PILImage.MIME.get(imformat)
-                    im = ImageOps.exif_transpose(im)
-                    im.getexif().clear()
-                    outdata = io.BytesIO()
-                    im.save(outdata, format=imformat, quality=95)
-                    data = outdata.getvalue()
+                    if getattr(im, "is_animated", False):
+                        im = ImageOps.exif_transpose(im)
+                        im.getexif().clear()
+                        outdata = io.BytesIO()
+                        im.save(outdata, format=imformat, quality=95)
+                        data = outdata.getvalue()
             except:
                 return error("unsupported image type (pil couldn't read it)")
             
