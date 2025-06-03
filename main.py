@@ -654,7 +654,7 @@ def r_upload():
                 with PILImage.open(io.BytesIO(data)) as im:
                     imformat = im.format
                     content_type = PILImage.MIME.get(imformat)
-                    if getattr(im, "is_animated", False):
+                    if getattr(im, "is_animated", False) and content_type != "image/gif":
                         im = ImageOps.exif_transpose(im)
                         im.getexif().clear()
                         outdata = io.BytesIO()
