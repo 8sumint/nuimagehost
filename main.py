@@ -406,7 +406,8 @@ def r_image(path):
 @app.route("/thumbs/<path:path>")
 def r_thumbs(path, retry=False):
     cur = get_db().cursor()
-    cur.execute("SELECT kind, owner, data FROM thumbs WHERE id = ? OR id = ?", (path, path.split(".")[0]))
+    path = path.split(".")[0]
+    cur.execute("SELECT kind, owner, data FROM thumbs WHERE id = ?", (path,))
     
     maybe = cur.fetchone()
     if maybe:
