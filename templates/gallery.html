@@ -123,7 +123,7 @@
 				</div>
 			</div>
 			{% else %}
-    		{% if home %}no public images{% endif %}
+    		{% if home or user != auth %}no public images{% endif %}
     		{% if tag %}empty tag{% endif %}
 			{% endfor %}
 		</div>
