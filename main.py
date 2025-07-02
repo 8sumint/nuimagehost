@@ -534,7 +534,7 @@ def r_login():
         session = new_session(user[0])
 
         resp = make_response(redirect(url_for("r_index")))
-        resp.set_cookie("session", session)
+        resp.set_cookie("session", session, max_age=60*60*24*365)
         return resp
 
     if session_user():
