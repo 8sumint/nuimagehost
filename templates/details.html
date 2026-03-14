@@ -20,7 +20,7 @@
 				</tr>
 				<tr>
 					<td><b>Uploaded:</b></td>
-					<td>{{ image.date_uploaded|format_datetime }}<small style="writing-mode: vertical-rl;font-size: 6px;font-weight: bold;">UTC</small></td>
+					<td style="white-space: nowrap">{{ image.date_uploaded|format_datetime }}<small style="writing-mode: vertical-rl;font-size: 6px;font-weight: bold;line-height:1;">UTC</small></td>
 				</tr>
 				{% if not auth == image.owner %}
 				<tr>
